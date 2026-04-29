@@ -17,6 +17,7 @@ export interface AuditLogEntry {
   userId?: string | null;
   decision: Decision;
   score: number;
+  rawScore: number;
   confidence: number;
   explanation?: string;
   input: AuditInput;

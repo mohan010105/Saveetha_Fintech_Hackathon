@@ -7,12 +7,14 @@
  */
 
 export interface FeatureContribution {
-  /** Feature key (e.g. income, creditScore). */
+  /** Feature key (e.g. savingsRatio). */
   feature: string;
   /** Human-readable label. */
   label?: string;
-  /** Raw input value used for the prediction. */
+  /** Raw value used for the rule. */
   value: number;
-  /** Signed SHAP-style contribution. Positive pushes toward approval. */
+  /** Signed contribution in normalised score units (0..1). Positive pushes toward approval. */
   contribution: number;
+  /** Human-readable rule outcomes for this feature. */
+  reasons?: string[];
 }

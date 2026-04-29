@@ -37,8 +37,8 @@ paths:
     post:
       operationId: scoreLoan
       tags: [predict]
-      summary: Score a loan application and return explainability
-      description: Returns a probability score, decision, confidence, and per-feature SHAP-style contributions. Persists the decision to the audit log when persist=true.
+      summary: Score a loan application from transaction behaviour
+      description: Returns a 0..1 normalised score, decision, confidence, and per-feature SHAP-style contributions. Persists the decision to the audit log when persist=true. Demographic attributes (gender, age) are captured for fairness monitoring but are not used in scoring.
       requestBody:
         required: true
         content:
@@ -93,7 +93,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [createdAt, score, loanAmount]
+            enum: [createdAt, score, income]
             default: createdAt
         - name: sortDir
           in: query
@@ -172,9 +172,11 @@ components:
       type: object
       required:
         - income
-        - loanAmount
-        - creditScore
-        - dti
+        - expenses
+        - savings
+        - emi
+        - creditUtilization
+        - missedPayments
         - age
         - gender
       properties:
@@ -196,22 +198,32 @@ components:
           maxLength: 40
         income:
           type: number
-          description: Annual income in INR.
+          description: Monthly income in INR.
           minimum: 0
-        loanAmount:
+        expenses:
           type: number
+          description: Monthly non-EMI expenses in INR.
           minimum: 0
-        creditScore:
+        savings:
           type: number
-          minimum: 300
-          maximum: 900
-        dti:
-          type: number
-          description: Debt-to-income ratio (0..1).
+          description: Monthly amount saved in INR.
           minimum: 0
-          maximum: 2
+        emi:
+          type: number
+          description: Sum of existing monthly EMIs in INR.
+          minimum: 0
+        creditUtilization:
+          type: number
+          description: Credit utilisation ratio (0..1).
+          minimum: 0
+          maximum: 1
+        missedPayments:
+          type: integer
+          description: Missed payments in the last 12 months.
+          minimum: 0
         age:
           type: integer
+          description: Applicant age (audit/fairness only, not used in scoring).
           minimum: 18
           maximum: 100
         gender:
@@ -227,33 +239,45 @@ components:
       properties:
         feature:
           type: string
-          description: Feature key (e.g. income, creditScore).
+          description: Feature key (e.g. savingsRatio).
         label:
           type: string
           description: Human-readable label.
         value:
           type: number
-          description: Raw input value used for the prediction.
+          description: Raw value used for the rule.
         contribution:
           type: number
-          description: Signed SHAP-style contribution. Positive pushes toward approval.
+          description: Signed contribution in normalised score units (0..1). Positive pushes toward approval.
+        reasons:
+          type: array
+          description: Human-readable rule outcomes for this feature.
+          items:
+            type: string
 
     PredictResponse:
       type: object
       required:
         - score
+        - rawScore
         - decision
         - confidence
         - explanation
         - contributions
         - baseRate
+        - threshold
       properties:
         id:
           type: string
           description: Audit log id when persisted.
         score:
           type: number
-          description: Probability of approval, 0..1.
+          description: Normalised score 0..1.
+        rawScore:
+          type: integer
+          description: Raw rule-based score 300..900.
+          minimum: 300
+          maximum: 900
         decision:
           $ref: "#/components/schemas/Decision"
         confidence:
@@ -264,7 +288,10 @@ components:
           description: Plain-English rationale.
         baseRate:
           type: number
-          description: Population base approval rate, 0..1.
+          description: Starting base score on the 0..1 scale.
+        threshold:
+          type: number
+          description: Decision threshold on the 0..1 scale.
         contributions:
           type: array
           items:
@@ -277,6 +304,7 @@ components:
         - createdAt
         - decision
         - score
+        - rawScore
         - confidence
         - input
         - contributions
@@ -294,6 +322,8 @@ components:
           $ref: "#/components/schemas/Decision"
         score:
           type: number
+        rawScore:
+          type: integer
         confidence:
           type: number
         explanation:
@@ -309,9 +339,11 @@ components:
       type: object
       required:
         - income
-        - loanAmount
-        - creditScore
-        - dti
+        - expenses
+        - savings
+        - emi
+        - creditUtilization
+        - missedPayments
         - age
         - gender
       properties:
@@ -323,12 +355,16 @@ components:
           nullable: true
         income:
           type: number
-        loanAmount:
+        expenses:
           type: number
-        creditScore:
+        savings:
           type: number
-        dti:
+        emi:
           type: number
+        creditUtilization:
+          type: number
+        missedPayments:
+          type: integer
         age:
           type: integer
         gender:

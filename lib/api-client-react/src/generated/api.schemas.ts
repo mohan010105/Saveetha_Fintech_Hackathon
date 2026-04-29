@@ -39,24 +39,38 @@ export interface PredictRequest {
   /** @maxLength 40 */
   phone?: string;
   /**
-   * Annual income in INR.
+   * Monthly income in INR.
    * @minimum 0
    */
   income: number;
-  /** @minimum 0 */
-  loanAmount: number;
   /**
-   * @minimum 300
-   * @maximum 900
-   */
-  creditScore: number;
-  /**
-   * Debt-to-income ratio (0..1).
+   * Monthly non-EMI expenses in INR.
    * @minimum 0
-   * @maximum 2
    */
-  dti: number;
+  expenses: number;
   /**
+   * Monthly amount saved in INR.
+   * @minimum 0
+   */
+  savings: number;
+  /**
+   * Sum of existing monthly EMIs in INR.
+   * @minimum 0
+   */
+  emi: number;
+  /**
+   * Credit utilisation ratio (0..1).
+   * @minimum 0
+   * @maximum 1
+   */
+  creditUtilization: number;
+  /**
+   * Missed payments in the last 12 months.
+   * @minimum 0
+   */
+  missedPayments: number;
+  /**
+   * Applicant age (audit/fairness only, not used in scoring).
    * @minimum 18
    * @maximum 100
    */
@@ -67,28 +81,38 @@ export interface PredictRequest {
 }
 
 export interface FeatureContribution {
-  /** Feature key (e.g. income, creditScore). */
+  /** Feature key (e.g. savingsRatio). */
   feature: string;
   /** Human-readable label. */
   label?: string;
-  /** Raw input value used for the prediction. */
+  /** Raw value used for the rule. */
   value: number;
-  /** Signed SHAP-style contribution. Positive pushes toward approval. */
+  /** Signed contribution in normalised score units (0..1). Positive pushes toward approval. */
   contribution: number;
+  /** Human-readable rule outcomes for this feature. */
+  reasons?: string[];
 }
 
 export interface PredictResponse {
   /** Audit log id when persisted. */
   id?: string;
-  /** Probability of approval, 0..1. */
+  /** Normalised score 0..1. */
   score: number;
+  /**
+   * Raw rule-based score 300..900.
+   * @minimum 300
+   * @maximum 900
+   */
+  rawScore: number;
   decision: Decision;
   /** Model confidence 0..1. */
   confidence: number;
   /** Plain-English rationale. */
   explanation: string;
-  /** Population base approval rate, 0..1. */
+  /** Starting base score on the 0..1 scale. */
   baseRate: number;
+  /** Decision threshold on the 0..1 scale. */
+  threshold: number;
   contributions: FeatureContribution[];
 }
 
@@ -96,9 +120,11 @@ export interface AuditInput {
   legalName?: string | null;
   maskedPan?: string | null;
   income: number;
-  loanAmount: number;
-  creditScore: number;
-  dti: number;
+  expenses: number;
+  savings: number;
+  emi: number;
+  creditUtilization: number;
+  missedPayments: number;
   age: number;
   gender: Gender;
 }
@@ -111,6 +137,7 @@ export interface AuditLogEntry {
   userId?: string | null;
   decision: Decision;
   score: number;
+  rawScore: number;
   confidence: number;
   explanation?: string;
   input: AuditInput;
@@ -234,7 +261,7 @@ export type ListAuditLogSortBy =
 export const ListAuditLogSortBy = {
   createdAt: "createdAt",
   score: "score",
-  loanAmount: "loanAmount",
+  income: "income",
 } as const;
 
 export type ListAuditLogSortDir =

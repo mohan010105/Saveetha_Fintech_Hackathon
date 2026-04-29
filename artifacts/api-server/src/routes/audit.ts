@@ -12,15 +12,18 @@ function rowToEntry(row: AuditLogRow) {
     userId: row.userId,
     decision: row.decision as "approved" | "rejected",
     score: row.score,
+    rawScore: row.rawScore,
     confidence: row.confidence,
     explanation: row.explanation,
     input: {
       legalName: row.legalName,
       maskedPan: row.maskedPan,
       income: row.income,
-      loanAmount: row.loanAmount,
-      creditScore: row.creditScore,
-      dti: row.dti,
+      expenses: row.expenses,
+      savings: row.savings,
+      emi: row.emi,
+      creditUtilization: row.creditUtilization,
+      missedPayments: row.missedPayments,
       age: row.age,
       gender: row.gender as "male" | "female" | "other",
     },
@@ -29,6 +32,7 @@ function rowToEntry(row: AuditLogRow) {
       label?: string;
       value: number;
       contribution: number;
+      reasons?: string[];
     }>,
   };
 }
@@ -65,8 +69,8 @@ router.get("/audit-log", async (req, res) => {
   const sortCol =
     sortBy === "score"
       ? auditLogTable.score
-      : sortBy === "loanAmount"
-      ? auditLogTable.loanAmount
+      : sortBy === "income"
+      ? auditLogTable.income
       : auditLogTable.createdAt;
   const orderBy = sortDir === "asc" ? asc(sortCol) : desc(sortCol);
 

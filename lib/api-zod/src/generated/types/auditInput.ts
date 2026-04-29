@@ -11,9 +11,11 @@ export interface AuditInput {
   legalName?: string | null;
   maskedPan?: string | null;
   income: number;
-  loanAmount: number;
-  creditScore: number;
-  dti: number;
+  expenses: number;
+  savings: number;
+  emi: number;
+  creditUtilization: number;
+  missedPayments: number;
   age: number;
   gender: Gender;
 }

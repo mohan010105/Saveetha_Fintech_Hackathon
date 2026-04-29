@@ -12,5 +12,5 @@ export type ListAuditLogSortBy =
 export const ListAuditLogSortBy = {
   createdAt: "createdAt",
   score: "score",
-  loanAmount: "loanAmount",
+  income: "income",
 } as const;

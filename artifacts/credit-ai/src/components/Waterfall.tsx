@@ -5,35 +5,25 @@ interface Props {
   baseRate: number;
   contributions: FeatureContribution[];
   finalScore: number;
+  threshold?: number;
 }
 
-function sigmoid(x: number): number {
-  if (!Number.isFinite(x)) return 0.5;
-  if (x >= 0) {
-    const z = Math.exp(-x);
-    return 1 / (1 + z);
-  }
-  const z = Math.exp(x);
-  return z / (1 + z);
-}
-
-function logit(p: number): number {
-  const c = Math.max(1e-6, Math.min(1 - 1e-6, p));
-  return Math.log(c / (1 - c));
-}
-
-export function Waterfall({ baseRate, contributions, finalScore }: Props) {
-  const startLogit = logit(baseRate);
-  let running = startLogit;
+export function Waterfall({
+  baseRate,
+  contributions,
+  finalScore,
+  threshold = 0.5,
+}: Props) {
+  // Linear score-space waterfall: each contribution is an additive delta in
+  // [0, 1] units. Running stays in score space; no logit transform needed.
+  let running = baseRate;
   const steps = contributions.map((c) => {
     const from = running;
     running += c.contribution;
     return {
-      label: c.label,
+      label: c.label ?? c.feature,
       from,
       to: running,
-      fromP: sigmoid(from),
-      toP: sigmoid(running),
       delta: c.contribution,
     };
   });
@@ -41,8 +31,8 @@ export function Waterfall({ baseRate, contributions, finalScore }: Props) {
   const allValues = [
     baseRate,
     finalScore,
-    ...steps.map((s) => s.fromP),
-    ...steps.map((s) => s.toP),
+    ...steps.map((s) => s.from),
+    ...steps.map((s) => s.to),
   ];
   const minV = Math.min(0, ...allValues);
   const maxV = Math.max(1, ...allValues);
@@ -74,24 +64,24 @@ export function Waterfall({ baseRate, contributions, finalScore }: Props) {
           </linearGradient>
         </defs>
 
-        {/* Gridline at 0.5 */}
+        {/* Threshold gridline */}
         <line
           x1={padL}
           x2={W - padR}
-          y1={yScale(0.5)}
-          y2={yScale(0.5)}
+          y1={yScale(threshold)}
+          y2={yScale(threshold)}
           stroke="hsl(var(--border))"
           strokeDasharray="3 4"
-          opacity={0.6}
+          opacity={0.7}
         />
         <text
           x={padL - 6}
-          y={yScale(0.5) + 4}
+          y={yScale(threshold) + 4}
           textAnchor="end"
           fontSize="10"
           fill="hsl(var(--muted-foreground))"
         >
-          0.5
+          {threshold.toFixed(2)}
         </text>
 
         {/* Base bar */}
@@ -104,7 +94,7 @@ export function Waterfall({ baseRate, contributions, finalScore }: Props) {
             <g>
               <motion.rect
                 initial={{ height: 0, y: yZero }}
-                animate={{ height: yZero - yTop, y: yTop }}
+                animate={{ height: Math.max(2, yZero - yTop), y: yTop }}
                 transition={{ duration: 0.5 }}
                 x={x}
                 width={w}
@@ -139,9 +129,10 @@ export function Waterfall({ baseRate, contributions, finalScore }: Props) {
         {steps.map((s, i) => {
           const x = padL + colW * (i + 1) + colW * 0.2;
           const w = colW * 0.6;
-          const yHi = yScale(Math.max(s.fromP, s.toP));
-          const yLo = yScale(Math.min(s.fromP, s.toP));
+          const yHi = yScale(Math.max(s.from, s.to));
+          const yLo = yScale(Math.min(s.from, s.to));
           const positive = s.delta >= 0;
+          const showDelta = Math.abs(s.delta) > 1e-4;
           return (
             <g key={i}>
               <motion.rect
@@ -152,6 +143,7 @@ export function Waterfall({ baseRate, contributions, finalScore }: Props) {
                 width={w}
                 fill={positive ? "url(#wf-pos)" : "url(#wf-neg)"}
                 rx={4}
+                opacity={showDelta ? 1 : 0.35}
               />
               <text
                 x={x + w / 2}
@@ -161,8 +153,7 @@ export function Waterfall({ baseRate, contributions, finalScore }: Props) {
                 fill={positive ? "hsl(145 65% 65%)" : "hsl(0 75% 70%)"}
                 className="num"
               >
-                {positive ? "+" : ""}
-                {s.delta.toFixed(3)}
+                {showDelta ? `${positive ? "+" : ""}${s.delta.toFixed(3)}` : "0"}
               </text>
               <text
                 x={x + w / 2}
@@ -183,12 +174,12 @@ export function Waterfall({ baseRate, contributions, finalScore }: Props) {
           const w = colW * 0.6;
           const yTop = yScale(finalScore);
           const yZero = yScale(0);
-          const positive = finalScore >= 0.5;
+          const positive = finalScore >= threshold;
           return (
             <g>
               <motion.rect
                 initial={{ height: 0, y: yZero }}
-                animate={{ height: yZero - yTop, y: yTop }}
+                animate={{ height: Math.max(2, yZero - yTop), y: yTop }}
                 transition={{ duration: 0.6, delay: 0.2 + steps.length * 0.07 }}
                 x={x}
                 width={w}

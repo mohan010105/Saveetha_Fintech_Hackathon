@@ -19,7 +19,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ScoreGauge } from "@/components/ScoreGauge";
 import { ContributionsBar } from "@/components/ContributionsBar";
 import { Waterfall } from "@/components/Waterfall";
-import { clamp, formatINR, maskPan, toNumber } from "@/lib/format";
+import { clamp, formatINR, formatPct, maskPan, toNumber } from "@/lib/format";
 
 type FormState = {
   pan: string;
@@ -28,9 +28,11 @@ type FormState = {
   email: string;
   phone: string;
   income: string;
-  loanAmount: string;
-  creditScore: string;
-  dti: string;
+  expenses: string;
+  savings: string;
+  emi: string;
+  creditUtilization: string;
+  missedPayments: string;
   age: string;
   gender: "male" | "female" | "other";
 };
@@ -41,10 +43,12 @@ const DEFAULTS: FormState = {
   dob: "1992-08-15",
   email: "aarav.sharma@example.com",
   phone: "+91 98765 43210",
-  income: "950000",
-  loanAmount: "500000",
-  creditScore: "720",
-  dti: "0.32",
+  income: "85000",
+  expenses: "32000",
+  savings: "22000",
+  emi: "18000",
+  creditUtilization: "0.22",
+  missedPayments: "0",
   age: "32",
   gender: "male",
 };
@@ -53,25 +57,37 @@ function buildPayload(f: FormState): ScoreLoanRequest {
   return {
     legalName: f.legalName || null,
     maskedPan: maskPan(f.pan) || null,
-    income: clamp(toNumber(f.income), 0, 5_000_000),
-    loanAmount: clamp(toNumber(f.loanAmount), 0, 100_000_000),
-    creditScore: clamp(toNumber(f.creditScore, 700), 300, 900),
-    dti: clamp(toNumber(f.dti, 0.3), 0, 2),
-    age: clamp(toNumber(f.age, 30), 18, 100),
+    income: clamp(toNumber(f.income), 0, 1e8),
+    expenses: clamp(toNumber(f.expenses), 0, 1e8),
+    savings: clamp(toNumber(f.savings), 0, 1e8),
+    emi: clamp(toNumber(f.emi), 0, 1e8),
+    creditUtilization: clamp(toNumber(f.creditUtilization, 0.3), 0, 1),
+    missedPayments: Math.round(clamp(toNumber(f.missedPayments, 0), 0, 99)),
+    age: Math.round(clamp(toNumber(f.age, 30), 18, 100)),
     gender: f.gender,
   };
 }
+
+type WhatIf = {
+  income: number;
+  expenses: number;
+  savings: number;
+  emi: number;
+  creditUtilization: number;
+  missedPayments: number;
+};
 
 export default function ScoreLoan() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<FormState>(DEFAULTS);
-  const [whatIf, setWhatIf] = useState({
-    income: 950000,
-    loanAmount: 500000,
-    creditScore: 720,
-    dti: 0.32,
-    age: 32,
+  const [whatIf, setWhatIf] = useState<WhatIf>({
+    income: 85000,
+    expenses: 32000,
+    savings: 22000,
+    emi: 18000,
+    creditUtilization: 0.22,
+    missedPayments: 0,
   });
   const [whatIfActive, setWhatIfActive] = useState(false);
   const [lockedBaseline, setLockedBaseline] = useState<ScoreLoanResponse | null>(null);
@@ -85,11 +101,12 @@ export default function ScoreLoan() {
     if (!whatIfActive) return base;
     return {
       ...base,
-      income: clamp(whatIf.income, 0, 5_000_000),
-      loanAmount: clamp(whatIf.loanAmount, 0, 100_000_000),
-      creditScore: clamp(whatIf.creditScore, 300, 900),
-      dti: clamp(whatIf.dti, 0, 2),
-      age: clamp(whatIf.age, 18, 100),
+      income: clamp(whatIf.income, 0, 1e8),
+      expenses: clamp(whatIf.expenses, 0, 1e8),
+      savings: clamp(whatIf.savings, 0, 1e8),
+      emi: clamp(whatIf.emi, 0, 1e8),
+      creditUtilization: clamp(whatIf.creditUtilization, 0, 1),
+      missedPayments: Math.round(clamp(whatIf.missedPayments, 0, 99)),
     };
   }, [form, whatIf, whatIfActive]);
 
@@ -102,7 +119,7 @@ export default function ScoreLoan() {
       abortRef.current = ac;
       setPreviewing(true);
       try {
-        const res = await fetch("/api/predict", {
+        const res = await fetch(`${import.meta.env.BASE_URL}api/predict`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ ...effectiveInput, persist: false }),
@@ -124,10 +141,11 @@ export default function ScoreLoan() {
     return () => clearTimeout(handle);
   }, [
     effectiveInput.income,
-    effectiveInput.loanAmount,
-    effectiveInput.creditScore,
-    effectiveInput.dti,
-    effectiveInput.age,
+    effectiveInput.expenses,
+    effectiveInput.savings,
+    effectiveInput.emi,
+    effectiveInput.creditUtilization,
+    effectiveInput.missedPayments,
     effectiveInput.gender,
   ]);
 
@@ -140,7 +158,7 @@ export default function ScoreLoan() {
       setLockedBaseline(res);
       toast({
         title: res.decision === "approved" ? "Decision recorded: Approved" : "Decision recorded: Rejected",
-        description: `Score ${res.score.toFixed(3)} · Confidence ${(res.confidence * 100).toFixed(1)}%`,
+        description: `Raw score ${res.rawScore}/900 · Confidence ${(res.confidence * 100).toFixed(1)}%`,
       });
       queryClient.invalidateQueries({ queryKey: getGetAuditSummaryQueryKey() });
       queryClient.invalidateQueries({ queryKey: getListAuditLogQueryKey() });
@@ -156,6 +174,11 @@ export default function ScoreLoan() {
   const setF = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
+  const incomeNum = toNumber(form.income);
+  const savingsRatio = incomeNum > 0 ? toNumber(form.savings) / incomeNum : 0;
+  const expenseRatio = incomeNum > 0 ? toNumber(form.expenses) / incomeNum : 0;
+  const emiRatio = incomeNum > 0 ? toNumber(form.emi) / incomeNum : 0;
+
   return (
     <div className="space-y-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
@@ -168,7 +191,7 @@ export default function ScoreLoan() {
             Loan decisioning
           </motion.h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Live, explainable scoring. Adjust applicant attributes and see exactly which features moved the decision.
+            Live, explainable scoring from transaction behaviour. Adjust monthly cashflow and repayment history to see exactly which rules moved the decision.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -223,45 +246,18 @@ export default function ScoreLoan() {
                 <Input id="dob" type="date" value={form.dob} onChange={(e) => setF("dob", e.target.value)} />
               </div>
               <div>
-                <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" value={form.email} onChange={(e) => setF("email", e.target.value)} />
-              </div>
-              <div className="sm:col-span-2">
-                <Label htmlFor="phone">Phone</Label>
-                <Input id="phone" value={form.phone} onChange={(e) => setF("phone", e.target.value)} />
-              </div>
-            </div>
-          </motion.section>
-
-          <motion.section
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 }}
-            className="glass rounded-2xl p-5"
-          >
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-4">Financial profile</h2>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="income">Annual income (₹)</Label>
-                <Input id="income" type="number" inputMode="decimal" value={form.income} onChange={(e) => setF("income", e.target.value)} className="num" data-testid="input-income" />
-              </div>
-              <div>
-                <Label htmlFor="loanAmount">Loan amount (₹)</Label>
-                <Input id="loanAmount" type="number" inputMode="decimal" value={form.loanAmount} onChange={(e) => setF("loanAmount", e.target.value)} className="num" data-testid="input-loanamount" />
-              </div>
-              <div>
-                <Label htmlFor="creditScore">Credit score (300–900)</Label>
-                <Input id="creditScore" type="number" inputMode="numeric" value={form.creditScore} onChange={(e) => setF("creditScore", e.target.value)} className="num" data-testid="input-creditscore" />
-              </div>
-              <div>
-                <Label htmlFor="dti">DTI ratio (0–2)</Label>
-                <Input id="dti" type="number" step="0.01" inputMode="decimal" value={form.dti} onChange={(e) => setF("dti", e.target.value)} className="num" data-testid="input-dti" />
-              </div>
-              <div>
                 <Label htmlFor="age">Age</Label>
                 <Input id="age" type="number" inputMode="numeric" value={form.age} onChange={(e) => setF("age", e.target.value)} className="num" data-testid="input-age" />
               </div>
               <div>
+                <Label htmlFor="email">Email</Label>
+                <Input id="email" type="email" value={form.email} onChange={(e) => setF("email", e.target.value)} />
+              </div>
+              <div>
+                <Label htmlFor="phone">Phone</Label>
+                <Input id="phone" value={form.phone} onChange={(e) => setF("phone", e.target.value)} />
+              </div>
+              <div className="sm:col-span-2">
                 <Label>Gender</Label>
                 <RadioGroup
                   value={form.gender}
@@ -275,7 +271,51 @@ export default function ScoreLoan() {
                     </div>
                   ))}
                 </RadioGroup>
+                <p className="text-[11px] text-muted-foreground mt-1.5">
+                  Captured for fairness monitoring only — never used in scoring.
+                </p>
               </div>
+            </div>
+          </motion.section>
+
+          <motion.section
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.05 }}
+            className="glass rounded-2xl p-5"
+          >
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-4">Transaction behaviour (monthly)</h2>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <Label htmlFor="income">Income (₹)</Label>
+                <Input id="income" type="number" inputMode="decimal" value={form.income} onChange={(e) => setF("income", e.target.value)} className="num" data-testid="input-income" />
+              </div>
+              <div>
+                <Label htmlFor="expenses">Expenses (₹)</Label>
+                <Input id="expenses" type="number" inputMode="decimal" value={form.expenses} onChange={(e) => setF("expenses", e.target.value)} className="num" data-testid="input-expenses" />
+              </div>
+              <div>
+                <Label htmlFor="savings">Savings (₹)</Label>
+                <Input id="savings" type="number" inputMode="decimal" value={form.savings} onChange={(e) => setF("savings", e.target.value)} className="num" data-testid="input-savings" />
+              </div>
+              <div>
+                <Label htmlFor="emi">EMI (₹)</Label>
+                <Input id="emi" type="number" inputMode="decimal" value={form.emi} onChange={(e) => setF("emi", e.target.value)} className="num" data-testid="input-emi" />
+              </div>
+              <div>
+                <Label htmlFor="creditUtilization">Credit utilisation (0–1)</Label>
+                <Input id="creditUtilization" type="number" step="0.01" min="0" max="1" inputMode="decimal" value={form.creditUtilization} onChange={(e) => setF("creditUtilization", e.target.value)} className="num" data-testid="input-cu" />
+              </div>
+              <div>
+                <Label htmlFor="missedPayments">Missed payments (12 mo)</Label>
+                <Input id="missedPayments" type="number" min="0" inputMode="numeric" value={form.missedPayments} onChange={(e) => setF("missedPayments", e.target.value)} className="num" data-testid="input-missed" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 mt-4 text-xs">
+              <DerivedStat label="Savings ratio" value={formatPct(savingsRatio, 0)} good={savingsRatio > 0.3} />
+              <DerivedStat label="Expense ratio" value={formatPct(expenseRatio, 0)} good={expenseRatio < 0.5} bad={expenseRatio > 0.8} />
+              <DerivedStat label="EMI ratio" value={formatPct(emiRatio, 0)} good={emiRatio < 0.4} />
             </div>
           </motion.section>
         </div>
@@ -315,11 +355,11 @@ export default function ScoreLoan() {
 
                 <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
                   <div className="rounded-lg bg-background/40 ring-1 ring-border p-3">
-                    <div className="text-muted-foreground">Loan amount</div>
-                    <div className="num text-base mt-0.5">{formatINR(toNumber(form.loanAmount), { compact: true })}</div>
+                    <div className="text-muted-foreground">Raw score</div>
+                    <div className="num text-base mt-0.5">{livePreview ? `${livePreview.rawScore} / 900` : "—"}</div>
                   </div>
                   <div className="rounded-lg bg-background/40 ring-1 ring-border p-3">
-                    <div className="text-muted-foreground">Income</div>
+                    <div className="text-muted-foreground">Monthly income</div>
                     <div className="num text-base mt-0.5">{formatINR(toNumber(form.income), { compact: true })}</div>
                   </div>
                 </div>
@@ -373,6 +413,7 @@ export default function ScoreLoan() {
                 baseRate={livePreview.baseRate}
                 contributions={livePreview.contributions}
                 finalScore={livePreview.score}
+                threshold={livePreview.threshold}
               />
             ) : (
               <Skeleton className="h-[220px] w-full" />
@@ -389,19 +430,44 @@ export default function ScoreLoan() {
               <h3 className="text-sm font-semibold">What-if analysis</h3>
               <div className="flex items-center gap-2 text-xs">
                 <Switch id="whatif" checked={whatIfActive} onCheckedChange={setWhatIfActive} data-testid="switch-whatif" />
-                <Label htmlFor="whatif" className="cursor-pointer">Override applicant values</Label>
+                <Label htmlFor="whatif" className="cursor-pointer">Override transaction values</Label>
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
-              <SliderRow label="Income" min={100000} max={5000000} step={10000} value={whatIf.income} onChange={(v) => setWhatIf((s) => ({ ...s, income: v }))} format={(v) => formatINR(v, { compact: true })} testId="slider-income" />
-              <SliderRow label="Loan amount" min={50000} max={5000000} step={10000} value={whatIf.loanAmount} onChange={(v) => setWhatIf((s) => ({ ...s, loanAmount: v }))} format={(v) => formatINR(v, { compact: true })} testId="slider-loan" />
-              <SliderRow label="Credit score" min={300} max={900} step={1} value={whatIf.creditScore} onChange={(v) => setWhatIf((s) => ({ ...s, creditScore: v }))} format={(v) => v.toString()} testId="slider-credit" />
-              <SliderRow label="DTI" min={0} max={2} step={0.01} value={whatIf.dti} onChange={(v) => setWhatIf((s) => ({ ...s, dti: v }))} format={(v) => v.toFixed(2)} testId="slider-dti" />
-              <SliderRow label="Age" min={18} max={80} step={1} value={whatIf.age} onChange={(v) => setWhatIf((s) => ({ ...s, age: v }))} format={(v) => v.toString()} testId="slider-age" />
+              <SliderRow label="Income" min={10000} max={500000} step={1000} value={whatIf.income} onChange={(v) => setWhatIf((s) => ({ ...s, income: v }))} format={(v) => formatINR(v, { compact: true })} testId="slider-income" />
+              <SliderRow label="Expenses" min={0} max={500000} step={1000} value={whatIf.expenses} onChange={(v) => setWhatIf((s) => ({ ...s, expenses: v }))} format={(v) => formatINR(v, { compact: true })} testId="slider-expenses" />
+              <SliderRow label="Savings" min={0} max={500000} step={1000} value={whatIf.savings} onChange={(v) => setWhatIf((s) => ({ ...s, savings: v }))} format={(v) => formatINR(v, { compact: true })} testId="slider-savings" />
+              <SliderRow label="EMI" min={0} max={500000} step={1000} value={whatIf.emi} onChange={(v) => setWhatIf((s) => ({ ...s, emi: v }))} format={(v) => formatINR(v, { compact: true })} testId="slider-emi" />
+              <SliderRow label="Credit utilisation" min={0} max={1} step={0.01} value={whatIf.creditUtilization} onChange={(v) => setWhatIf((s) => ({ ...s, creditUtilization: v }))} format={(v) => formatPct(v, 0)} testId="slider-cu" />
+              <SliderRow label="Missed payments" min={0} max={6} step={1} value={whatIf.missedPayments} onChange={(v) => setWhatIf((s) => ({ ...s, missedPayments: v }))} format={(v) => v.toString()} testId="slider-missed" />
             </div>
           </motion.section>
         </div>
       </div>
+    </div>
+  );
+}
+
+function DerivedStat({
+  label,
+  value,
+  good,
+  bad,
+}: {
+  label: string;
+  value: string;
+  good?: boolean;
+  bad?: boolean;
+}) {
+  const tone = bad
+    ? "ring-rose-500/40 bg-rose-500/10 text-rose-200"
+    : good
+    ? "ring-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+    : "ring-border bg-background/40 text-foreground/80";
+  return (
+    <div className={`rounded-md ring-1 px-2.5 py-1.5 ${tone}`}>
+      <div className="text-[10px] uppercase tracking-wider opacity-80">{label}</div>
+      <div className="num text-sm mt-0.5">{value}</div>
     </div>
   );
 }

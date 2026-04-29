@@ -35,8 +35,8 @@ export default function AuditLog() {
   const [pageSize] = useState(10);
   const [decision, setDecision] = useState<"all" | "approved" | "rejected">("all");
   const [query, setQuery] = useState("");
-  const [sortBy, setSortBy] = useState<"createdAt" | "score" | "loanAmount">("createdAt");
-  const [order, setOrder] = useState<"asc" | "desc">("desc");
+  const [sortBy, setSortBy] = useState<"createdAt" | "score" | "income">("createdAt");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const params: ListAuditLogParams = useMemo(
@@ -46,9 +46,9 @@ export default function AuditLog() {
       decision: decision === "all" ? undefined : decision,
       query: query.trim() || undefined,
       sortBy,
-      order,
+      sortDir,
     }),
-    [page, pageSize, decision, query, sortBy, order]
+    [page, pageSize, decision, query, sortBy, sortDir]
   );
 
   const summary = useGetAuditSummary({
@@ -193,13 +193,13 @@ export default function AuditLog() {
               <SelectContent>
                 <SelectItem value="createdAt">Timestamp</SelectItem>
                 <SelectItem value="score">Score</SelectItem>
-                <SelectItem value="loanAmount">Loan amount</SelectItem>
+                <SelectItem value="income">Income</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
             <label className="text-[11px] uppercase tracking-wider text-muted-foreground">Order</label>
-            <Select value={order} onValueChange={(v) => setOrder(v as typeof order)}>
+            <Select value={sortDir} onValueChange={(v) => setSortDir(v as typeof sortDir)}>
               <SelectTrigger className="w-[120px]">
                 <SelectValue />
               </SelectTrigger>
@@ -221,24 +221,25 @@ export default function AuditLog() {
                 <th className="px-4 py-3 font-medium">When</th>
                 <th className="px-4 py-3 font-medium">Applicant</th>
                 <th className="px-4 py-3 font-medium text-right">Income</th>
-                <th className="px-4 py-3 font-medium text-right">Loan</th>
-                <th className="px-4 py-3 font-medium text-right">Credit</th>
+                <th className="px-4 py-3 font-medium text-right">Sav %</th>
+                <th className="px-4 py-3 font-medium text-right">Exp %</th>
+                <th className="px-4 py-3 font-medium text-right">Missed</th>
                 <th className="px-4 py-3 font-medium">Decision</th>
-                <th className="px-4 py-3 font-medium text-right">Score</th>
+                <th className="px-4 py-3 font-medium text-right">Raw</th>
               </tr>
             </thead>
             <tbody>
               {list.isLoading &&
                 Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i} className="border-t border-border">
-                    <td colSpan={7} className="px-4 py-3">
+                    <td colSpan={8} className="px-4 py-3">
                       <Skeleton className="h-5 w-full" />
                     </td>
                   </tr>
                 ))}
               {list.data?.items.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
                     No decisions match these filters yet. Try clearing the search or score a new application.
                   </td>
                 </tr>
@@ -303,6 +304,10 @@ function RowItem({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const inc = row.input.income || 0;
+  const savRatio = inc > 0 ? row.input.savings / inc : 0;
+  const expRatio = inc > 0 ? row.input.expenses / inc : 0;
+  const emiRatio = inc > 0 ? row.input.emi / inc : 0;
   return (
     <>
       <tr
@@ -316,8 +321,9 @@ function RowItem({
           <div className="text-xs text-muted-foreground num">{row.input.maskedPan ?? "—"}</div>
         </td>
         <td className="px-4 py-3 text-right num">{formatINR(row.input.income, { compact: true })}</td>
-        <td className="px-4 py-3 text-right num">{formatINR(row.input.loanAmount, { compact: true })}</td>
-        <td className="px-4 py-3 text-right num">{row.input.creditScore}</td>
+        <td className="px-4 py-3 text-right num">{formatPct(savRatio, 0)}</td>
+        <td className="px-4 py-3 text-right num">{formatPct(expRatio, 0)}</td>
+        <td className="px-4 py-3 text-right num">{row.input.missedPayments}</td>
         <td className="px-4 py-3">
           <span
             className={`px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wide ring-1 ${
@@ -329,12 +335,12 @@ function RowItem({
             {row.decision}
           </span>
         </td>
-        <td className="px-4 py-3 text-right num">{row.score.toFixed(3)}</td>
+        <td className="px-4 py-3 text-right num">{row.rawScore}</td>
       </tr>
       <AnimatePresence initial={false}>
         {expanded && (
           <tr className="border-t border-border/60 bg-muted/20">
-            <td colSpan={7} className="px-4 py-4">
+            <td colSpan={8} className="px-4 py-4">
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
@@ -344,11 +350,16 @@ function RowItem({
                 <div>
                   <div className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Explanation</div>
                   <p className="text-sm text-foreground/90">{row.explanation || "—"}</p>
-                  <div className="grid grid-cols-2 gap-2 mt-4 text-xs">
-                    <Stat label="DTI" value={row.input.dti.toFixed(2)} />
+                  <div className="grid grid-cols-3 gap-2 mt-4 text-xs">
+                    <Stat label="Expenses" value={formatINR(row.input.expenses, { compact: true })} />
+                    <Stat label="Savings" value={formatINR(row.input.savings, { compact: true })} />
+                    <Stat label="EMI" value={formatINR(row.input.emi, { compact: true })} />
+                    <Stat label="Cred util" value={formatPct(row.input.creditUtilization, 0)} />
+                    <Stat label="EMI ratio" value={formatPct(emiRatio, 0)} />
+                    <Stat label="Confidence" value={`${(row.confidence * 100).toFixed(1)}%`} />
                     <Stat label="Age" value={String(row.input.age)} />
                     <Stat label="Gender" value={row.input.gender} />
-                    <Stat label="Confidence" value={`${(row.confidence * 100).toFixed(1)}%`} />
+                    <Stat label="Score" value={row.score.toFixed(3)} />
                   </div>
                 </div>
                 <div>

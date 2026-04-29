@@ -113,8 +113,8 @@ export function useHealthCheck<
 }
 
 /**
- * Returns a probability score, decision, confidence, and per-feature SHAP-style contributions. Persists the decision to the audit log when persist=true.
- * @summary Score a loan application and return explainability
+ * Returns a 0..1 normalised score, decision, confidence, and per-feature SHAP-style contributions. Persists the decision to the audit log when persist=true. Demographic attributes (gender, age) are captured for fairness monitoring but are not used in scoring.
+ * @summary Score a loan application from transaction behaviour
  */
 export const getScoreLoanUrl = () => {
   return `/api/predict`;
@@ -177,7 +177,7 @@ export type ScoreLoanMutationBody = BodyType<PredictRequest>;
 export type ScoreLoanMutationError = ErrorType<unknown>;
 
 /**
- * @summary Score a loan application and return explainability
+ * @summary Score a loan application from transaction behaviour
  */
 export const useScoreLoan = <
   TError = ErrorType<unknown>,

@@ -14,10 +14,11 @@ router.post("/predict", async (req, res) => {
   const body = parsed.data;
   const result = scoreLoan({
     income: body.income,
-    loanAmount: body.loanAmount,
-    creditScore: body.creditScore,
-    dti: body.dti,
-    age: body.age,
+    expenses: body.expenses,
+    savings: body.savings,
+    emi: body.emi,
+    creditUtilization: body.creditUtilization,
+    missedPayments: body.missedPayments,
   });
 
   let id: string | undefined;
@@ -28,14 +29,17 @@ router.post("/predict", async (req, res) => {
         userId: "officer-1",
         decision: result.decision,
         score: result.score,
+        rawScore: result.rawScore,
         confidence: result.confidence,
         explanation: result.explanation,
         legalName: body.legalName ?? null,
         maskedPan: body.pan ?? null,
         income: body.income,
-        loanAmount: body.loanAmount,
-        creditScore: body.creditScore,
-        dti: body.dti,
+        expenses: body.expenses,
+        savings: body.savings,
+        emi: body.emi,
+        creditUtilization: body.creditUtilization,
+        missedPayments: body.missedPayments,
         age: body.age,
         gender: body.gender,
         contributions: result.contributions,

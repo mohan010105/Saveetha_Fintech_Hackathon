@@ -11,14 +11,22 @@ import type { FeatureContribution } from "./featureContribution";
 export interface PredictResponse {
   /** Audit log id when persisted. */
   id?: string;
-  /** Probability of approval, 0..1. */
+  /** Normalised score 0..1. */
   score: number;
+  /**
+   * Raw rule-based score 300..900.
+   * @minimum 300
+   * @maximum 900
+   */
+  rawScore: number;
   decision: Decision;
   /** Model confidence 0..1. */
   confidence: number;
   /** Plain-English rationale. */
   explanation: string;
-  /** Population base approval rate, 0..1. */
+  /** Starting base score on the 0..1 scale. */
   baseRate: number;
+  /** Decision threshold on the 0..1 scale. */
+  threshold: number;
   contributions: FeatureContribution[];
 }

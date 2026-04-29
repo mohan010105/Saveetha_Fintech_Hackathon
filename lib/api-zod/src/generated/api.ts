@@ -16,8 +16,8 @@ export const HealthCheckResponse = zod.object({
 });
 
 /**
- * Returns a probability score, decision, confidence, and per-feature SHAP-style contributions. Persists the decision to the audit log when persist=true.
- * @summary Score a loan application and return explainability
+ * Returns a 0..1 normalised score, decision, confidence, and per-feature SHAP-style contributions. Persists the decision to the audit log when persist=true. Demographic attributes (gender, age) are captured for fairness monitoring but are not used in scoring.
+ * @summary Score a loan application from transaction behaviour
  */
 export const scoreLoanBodyPanMax = 32;
 
@@ -29,13 +29,16 @@ export const scoreLoanBodyPhoneMax = 40;
 
 export const scoreLoanBodyIncomeMin = 0;
 
-export const scoreLoanBodyLoanAmountMin = 0;
+export const scoreLoanBodyExpensesMin = 0;
 
-export const scoreLoanBodyCreditScoreMin = 300;
-export const scoreLoanBodyCreditScoreMax = 900;
+export const scoreLoanBodySavingsMin = 0;
 
-export const scoreLoanBodyDtiMin = 0;
-export const scoreLoanBodyDtiMax = 2;
+export const scoreLoanBodyEmiMin = 0;
+
+export const scoreLoanBodyCreditUtilizationMin = 0;
+export const scoreLoanBodyCreditUtilizationMax = 1;
+
+export const scoreLoanBodyMissedPaymentsMin = 0;
 
 export const scoreLoanBodyAgeMin = 18;
 export const scoreLoanBodyAgeMax = 100;
@@ -55,18 +58,33 @@ export const ScoreLoanBody = zod.object({
   income: zod
     .number()
     .min(scoreLoanBodyIncomeMin)
-    .describe("Annual income in INR."),
-  loanAmount: zod.number().min(scoreLoanBodyLoanAmountMin),
-  creditScore: zod
+    .describe("Monthly income in INR."),
+  expenses: zod
     .number()
-    .min(scoreLoanBodyCreditScoreMin)
-    .max(scoreLoanBodyCreditScoreMax),
-  dti: zod
+    .min(scoreLoanBodyExpensesMin)
+    .describe("Monthly non-EMI expenses in INR."),
+  savings: zod
     .number()
-    .min(scoreLoanBodyDtiMin)
-    .max(scoreLoanBodyDtiMax)
-    .describe("Debt-to-income ratio (0..1)."),
-  age: zod.number().min(scoreLoanBodyAgeMin).max(scoreLoanBodyAgeMax),
+    .min(scoreLoanBodySavingsMin)
+    .describe("Monthly amount saved in INR."),
+  emi: zod
+    .number()
+    .min(scoreLoanBodyEmiMin)
+    .describe("Sum of existing monthly EMIs in INR."),
+  creditUtilization: zod
+    .number()
+    .min(scoreLoanBodyCreditUtilizationMin)
+    .max(scoreLoanBodyCreditUtilizationMax)
+    .describe("Credit utilisation ratio (0..1)."),
+  missedPayments: zod
+    .number()
+    .min(scoreLoanBodyMissedPaymentsMin)
+    .describe("Missed payments in the last 12 months."),
+  age: zod
+    .number()
+    .min(scoreLoanBodyAgeMin)
+    .max(scoreLoanBodyAgeMax)
+    .describe("Applicant age (audit\/fairness only, not used in scoring)."),
   gender: zod.enum(["male", "female", "other"]),
   persist: zod
     .boolean()
@@ -74,23 +92,36 @@ export const ScoreLoanBody = zod.object({
     .describe("When true, save this decision to the audit log."),
 });
 
+export const scoreLoanResponseRawScoreMin = 300;
+export const scoreLoanResponseRawScoreMax = 900;
+
 export const ScoreLoanResponse = zod.object({
   id: zod.string().optional().describe("Audit log id when persisted."),
-  score: zod.number().describe("Probability of approval, 0..1."),
+  score: zod.number().describe("Normalised score 0..1."),
+  rawScore: zod
+    .number()
+    .min(scoreLoanResponseRawScoreMin)
+    .max(scoreLoanResponseRawScoreMax)
+    .describe("Raw rule-based score 300..900."),
   decision: zod.enum(["approved", "rejected"]),
   confidence: zod.number().describe("Model confidence 0..1."),
   explanation: zod.string().describe("Plain-English rationale."),
-  baseRate: zod.number().describe("Population base approval rate, 0..1."),
+  baseRate: zod.number().describe("Starting base score on the 0..1 scale."),
+  threshold: zod.number().describe("Decision threshold on the 0..1 scale."),
   contributions: zod.array(
     zod.object({
-      feature: zod.string().describe("Feature key (e.g. income, creditScore)."),
+      feature: zod.string().describe("Feature key (e.g. savingsRatio)."),
       label: zod.string().optional().describe("Human-readable label."),
-      value: zod.number().describe("Raw input value used for the prediction."),
+      value: zod.number().describe("Raw value used for the rule."),
       contribution: zod
         .number()
         .describe(
-          "Signed SHAP-style contribution. Positive pushes toward approval.",
+          "Signed contribution in normalised score units (0..1). Positive pushes toward approval.",
         ),
+      reasons: zod
+        .array(zod.string())
+        .optional()
+        .describe("Human-readable rule outcomes for this feature."),
     }),
   ),
 });
@@ -123,7 +154,7 @@ export const ListAuditLogQueryParams = zod.object({
     .optional()
     .describe("Free-text search over legal name and applicant id."),
   sortBy: zod
-    .enum(["createdAt", "score", "loanAmount"])
+    .enum(["createdAt", "score", "income"])
     .default(listAuditLogQuerySortByDefault),
   sortDir: zod.enum(["asc", "desc"]).default(listAuditLogQuerySortDirDefault),
 });
@@ -139,32 +170,35 @@ export const ListAuditLogResponse = zod.object({
         .describe('Synthetic actor id (\"officer-7\", etc.).'),
       decision: zod.enum(["approved", "rejected"]),
       score: zod.number(),
+      rawScore: zod.number(),
       confidence: zod.number(),
       explanation: zod.string().optional(),
       input: zod.object({
         legalName: zod.string().nullish(),
         maskedPan: zod.string().nullish(),
         income: zod.number(),
-        loanAmount: zod.number(),
-        creditScore: zod.number(),
-        dti: zod.number(),
+        expenses: zod.number(),
+        savings: zod.number(),
+        emi: zod.number(),
+        creditUtilization: zod.number(),
+        missedPayments: zod.number(),
         age: zod.number(),
         gender: zod.enum(["male", "female", "other"]),
       }),
       contributions: zod.array(
         zod.object({
-          feature: zod
-            .string()
-            .describe("Feature key (e.g. income, creditScore)."),
+          feature: zod.string().describe("Feature key (e.g. savingsRatio)."),
           label: zod.string().optional().describe("Human-readable label."),
-          value: zod
-            .number()
-            .describe("Raw input value used for the prediction."),
+          value: zod.number().describe("Raw value used for the rule."),
           contribution: zod
             .number()
             .describe(
-              "Signed SHAP-style contribution. Positive pushes toward approval.",
+              "Signed contribution in normalised score units (0..1). Positive pushes toward approval.",
             ),
+          reasons: zod
+            .array(zod.string())
+            .optional()
+            .describe("Human-readable rule outcomes for this feature."),
         }),
       ),
     }),
@@ -201,32 +235,35 @@ export const GetAuditSummaryResponse = zod.object({
         .describe('Synthetic actor id (\"officer-7\", etc.).'),
       decision: zod.enum(["approved", "rejected"]),
       score: zod.number(),
+      rawScore: zod.number(),
       confidence: zod.number(),
       explanation: zod.string().optional(),
       input: zod.object({
         legalName: zod.string().nullish(),
         maskedPan: zod.string().nullish(),
         income: zod.number(),
-        loanAmount: zod.number(),
-        creditScore: zod.number(),
-        dti: zod.number(),
+        expenses: zod.number(),
+        savings: zod.number(),
+        emi: zod.number(),
+        creditUtilization: zod.number(),
+        missedPayments: zod.number(),
         age: zod.number(),
         gender: zod.enum(["male", "female", "other"]),
       }),
       contributions: zod.array(
         zod.object({
-          feature: zod
-            .string()
-            .describe("Feature key (e.g. income, creditScore)."),
+          feature: zod.string().describe("Feature key (e.g. savingsRatio)."),
           label: zod.string().optional().describe("Human-readable label."),
-          value: zod
-            .number()
-            .describe("Raw input value used for the prediction."),
+          value: zod.number().describe("Raw value used for the rule."),
           contribution: zod
             .number()
             .describe(
-              "Signed SHAP-style contribution. Positive pushes toward approval.",
+              "Signed contribution in normalised score units (0..1). Positive pushes toward approval.",
             ),
+          reasons: zod
+            .array(zod.string())
+            .optional()
+            .describe("Human-readable rule outcomes for this feature."),
         }),
       ),
     }),

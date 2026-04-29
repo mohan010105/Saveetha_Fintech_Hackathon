@@ -22,24 +22,38 @@ export interface PredictRequest {
   /** @maxLength 40 */
   phone?: string;
   /**
-   * Annual income in INR.
+   * Monthly income in INR.
    * @minimum 0
    */
   income: number;
-  /** @minimum 0 */
-  loanAmount: number;
   /**
-   * @minimum 300
-   * @maximum 900
-   */
-  creditScore: number;
-  /**
-   * Debt-to-income ratio (0..1).
+   * Monthly non-EMI expenses in INR.
    * @minimum 0
-   * @maximum 2
    */
-  dti: number;
+  expenses: number;
   /**
+   * Monthly amount saved in INR.
+   * @minimum 0
+   */
+  savings: number;
+  /**
+   * Sum of existing monthly EMIs in INR.
+   * @minimum 0
+   */
+  emi: number;
+  /**
+   * Credit utilisation ratio (0..1).
+   * @minimum 0
+   * @maximum 1
+   */
+  creditUtilization: number;
+  /**
+   * Missed payments in the last 12 months.
+   * @minimum 0
+   */
+  missedPayments: number;
+  /**
+   * Applicant age (audit/fairness only, not used in scoring).
    * @minimum 18
    * @maximum 100
    */
